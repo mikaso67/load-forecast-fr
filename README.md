@@ -5,8 +5,8 @@ I publish the forecast and daily scores on the [live page](https://mikaso67.gith
 
 On the locked 2025 test year, my model's mean absolute error was **809 MW**, against
 **943 MW** for RTE* (corrected for its prior-year hourly bias) and **1,325 MW for raw RTE D-1**,
-on identical timestamps. Live results are provisional and currently behind RTE at the season
-change; I separate those results from the historical test below.
+on identical timestamps. Live, from 15 October to 17 December 2026, the advantage did not hold: my model trailed
+raw RTE on the real-time scale, mostly during the early December cold spell. I report both below.
 
 ![Live forecast, accuracy and monitoring page](docs/figures/site_1280px.png)
 
@@ -103,37 +103,50 @@ I freeze inputs at 12:00 Europe/Paris on D-1 and deliver the next day's forecast
 Prefect runs on Windows. I update the [public page](https://mikaso67.github.io/load-forecast-fr/)
 after morning scoring and again after the noon forecast is served.
 
-### Deliveries since 15 October 2026
+### Deliveries from 15 October to 19 December 2026
 
-Snapshot on 26 October 2026, including the forecast already issued for 27 October.
-The dates below are delivery days, not execution days. I count the stored serving choices,
-classifying primary deliveries by their archived input provenance.
+Final snapshot on 18 December 2026, covering 66 delivery days. I count the stored serving
+choices, classifying primary deliveries by their archived input provenance.
 
 | Delivery status | Days | Delivery dates |
 |---|---:|---|
-| Primary, fresh inputs | 9 | 2026-10-15, 2026-10-16, 2026-10-17, 2026-10-19, 2026-10-20, 2026-10-23, 2026-10-24, 2026-10-26, 2026-10-27 |
-| Primary, degraded inputs | 2 | 2026-10-21, 2026-10-22 |
-| Prepared fallback | 1 | 2026-10-25 |
-| None | 1 | 2026-10-18 |
+| Primary, fresh inputs | 49 | all other days |
+| Primary, degraded inputs | 3 | 2026-10-21, 2026-10-22, 2026-11-14 |
+| Prepared fallback | 2 | 2026-10-25, 2026-12-13 |
+| None | 12 | 2026-10-18, 2026-11-09, 2026-11-11, 2026-11-28, 2026-11-30, 2026-12-10, 2026-12-12, 2026-12-14, 2026-12-15, 2026-12-16, 2026-12-18, 2026-12-19 |
 
-The 18 October no-delivery incident records a missed 12:30 deadline check. I count it as a
-failure, even though it has no paired forecast error. The 25 October fallback contains the
-full clock-change day; its real-time actuals are incomplete, so it has no accuracy score yet.
+Almost every missed delivery comes from the PC being off at 12:30. I count each one as a
+failure, even though it has no paired forecast error. This is the main limit of hosting the
+system on a personal machine.
 
-### Provisional live accuracy
+### Live accuracy
 
 I compare shadow variant A with raw RTE D-1 on exactly the same complete real-time slots.
-Variant A has no revision mapping; the served variant B targets consolidated consumption.
-The scored sample runs from 15 to 24 October, excluding 18 October (no forecast).
-Clean days also exclude 21 and 22 October (backup experts and stale consumption).
-These are a few days of provisional telemetry, with no confidence interval or accuracy claim.
-The table includes only the latest complete score for each day, including the corrected
-19 and 20 October scores. It is not a new backtest or a comparison of A with B.
+Real time is RTE's native scale; served variant B targets consolidated consumption, which
+RTE publishes months later, so the official consolidated comparison is not possible yet.
+The sample runs from 15 October to 17 December, using the latest complete score of each day.
+Clean days exclude the three degraded deliveries. Intervals use the same 7-day moving block
+bootstrap as the backtest (10,000 draws, paired daily MAE differences).
 
-| Provisional sample | Common slots | Variant A MAE / RMSE (MW) / MAPE (%) | Raw RTE D-1 MAE / RMSE (MW) / MAPE (%) |
-|---|---:|---|---|
-| All comparable live days (9 days) | 432 | 1,124 / 1,484 / 2.29 | 631 / 820 / 1.33 |
-| Excluding degraded deliveries (7 days) | 336 | 905 / 1,259 / 1.87 | 651 / 857 / 1.38 |
+| Live sample | Days | Variant A MAE / RMSE (MW) / MAPE (%) | Raw RTE D-1 MAE / RMSE (MW) / MAPE (%) | A minus RTE, 95% CI (MW) |
+|---|---:|---|---|---|
+| All comparable days | 51 | 1,090 / 1,515 / 1.92 | 831 / 1,121 / 1.47 | +259 [+68, +436] |
+| Clean days | 48 | 1,023 / 1,437 / 1.78 | 844 / 1,141 / 1.49 | +178 [+8, +349] |
+| Clean days, October and November | 37 | 838 | 753 | +85 [-33, +231] |
+| Clean days, December | 11 | 1,642 | 1,151 | +491 |
+
+Live, my model is significantly worse than raw RTE on the real-time scale. The gap is not
+significant in October and November; it comes from the cold spell of early December, when
+the mean error of variant A was -575 MW (under-forecast). This matches the weakness the
+2025 test already showed on cold days (71% interval coverage).
+
+### A3 shadow verdict
+
+EXP-014 A3 shifts the forecast by -0.3 times the mean error of the known D-1 morning. It
+gained 25.6 MW in the 2024 backtest. I ran it as a shadow with a switch rule written in
+advance and excluded days whose previous delivery was degraded. On 22 valid days (7 November
+to 9 December), A3 was worse than variant A: +42.7 MW, 95% CI [+23.7, +82.5], better on
+5 days out of 22. It was never served. A3 remains a backtest result.
 
 ### Incidents and response
 
@@ -152,6 +165,11 @@ Ports 5432 and 5000 were reserved explicitly. The startup script now waits for D
 recreates containers when a host port is lost. The 26 October delivery used the primary
 forecast with fresh inputs.
 
+In November, slow MLflow uploads made a forecast fail although the model had run. Tracking
+is now best effort with a 30-second limit, and models are uploaded once per refit. A PC off at
+12:30 now triggers the deadline check at the next logon, which settles the missed day first.
+Days whose previous delivery was degraded no longer feed the A3 shadow.
+
 ### First heating week
 
 Both variants under-reacted to the first heating week. The
@@ -168,8 +186,8 @@ I beat the leak-free RTE* benchmark on the 2025 test year with the online aggreg
 I find that combining specialized experts (GAM, Kalman, LightGBM) outperforms any single model.
 I achieve near-target 80% interval coverage with seasonal Mondrian conformal prediction, but holidays and cold spells remain under-covered.
 I observe that raw RTE error is dominated by a systematic offset against consolidated data that stale annual corrections cannot track.
-In live production, my model currently trails raw RTE D-1 on the 7 clean days (MAE 905 vs 651 MW), especially at heating onset; this provisional result over a few days tempers the backtest gains (see [Production](#2-production)).
-EXP-014 A3 reduces backtest MAE by 25.6 MW against EXP-009; its live shadow is running from the 6 November 2026 delivery. I pre-registered the switch rule: at least 15 complete clean days, lower mean daily MAE, and better on at least 60 percent of days, using A on real-time actuals and B on consolidated actuals.
+In live production, my model trailed raw RTE D-1 on 48 clean days (MAE 1,023 vs 844 MW, +178 MW, 95% CI [+8, +349]), mostly during the early December cold spell. A clean backtest did not guarantee live performance.
+EXP-014 A3 reduced backtest MAE by 25.6 MW, but its live shadow was worse on 22 valid days (+42.7 MW, 95% CI [+23.7, +82.5]). The shadow prevented serving a false improvement.
 
 ## 4. Data and Sources
 
@@ -203,7 +221,7 @@ I identify ten operational and modeling limits documented in `docs/error_analysi
 6. Single test year: The 2025 test year is a single realization of 365 autocorrelated days. It contains 31 cold days and 11 holidays. Candidate 1 and Candidate 2 share underlying experts. Their results therefore do not provide independent evidence.
 7. Observed versus forecast temperature: I evaluate cold-day labels with observed SYNOP station records. In contrast, models receive GFS weather forecasts at the 12:00 D-1 cutoff.
 8. Spring clock change fallback: The 23-hour spring daylight saving day breaks subsequent 2-day and 7-day lags. I force models to use fallback forecasts without consumption lags for two days each year.
-9. Heating onset: The first heating week of October 2026 produced an under-forecast that neither the weekly refit nor GFS temperature error explains. The experts under-reacted to rising demand. I keep settings unchanged on this short episode; any new feature must be chosen on 2023 and evaluated on 2024. See [the analysis](docs/analysis_live_level_shift.md).
+9. Heating onset and cold spells: The first heating week of October 2026 and the cold spell of early December 2026 produced large under-forecasts (mean error -575 MW over 11 December days). The experts under-react to rising demand in the cold. I did not retune on live data; any new feature must be chosen on 2023 and evaluated on 2024. See [the analysis](docs/analysis_live_level_shift.md).
 10. Real-time clock-change hour: On 25 October 2026, `eco2mix-national-tr` stamps the repeated hour twice instead of preserving both UTC occurrences. I do not repair it heuristically. That day waits for consolidated actuals before scoring, even though the fallback forecast contains all 50 half-hours.
 
 ## 7. Repository Structure
